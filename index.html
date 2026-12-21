@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sana bir çiçek</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:100%;touch-action:manipulation;cursor:pointer}
+.Love_Note{position:fixed;left:0;right:0;bottom:0;margin:0;padding:0 24px calc(7vh + env(safe-area-inset-bottom,0px));text-align:center;color:#fff6f2;font:italic 500 clamp(24px,6vw,40px)/1.3 "Cormorant Garamond",Georgia,serif;pointer-events:none;opacity:0;transform:translateY(10px);transition:opacity 2.5s,transform 2.5s;text-shadow:0 0 8px #000,0 0 24px rgba(255,235,230,.6)}
+.Love_Note.Is_Visible{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<canvas id="Flower_Scene" aria-label="A flower blooming on a black background"></canvas>
+<p class="Love_Note" id="Love_Note">Artık asla solmayacak bir çiçeğin var eh?</p>
+<script>
+const Scene_Canvas = document.getElementById("Flower_Scene");
+const Scene_Context = Scene_Canvas.getContext("2d");
+const Love_Note = document.getElementById("Love_Note");
+const Full_Circle = Math.PI * 2;
+
+let Screen_Width;
+let Screen_Height;
+let Scene_Unit;
+let Start_Time = performance.now();
+let Last_Time = Start_Time;
+let Falling_Petals = [];
+
+
+
+
+const Clamp_Value = Raw_Value => Math.max(0, Math.min(1, Raw_Value));
+
+
+
+
+const Ease_Out = Raw_Value => 1 - Math.pow(1 - Clamp_Value(Raw_Value), 3);
+
+
+
+
+const Random_Between = (Min_Value, Max_Value) => Min_Value + Math.random() * (Max_Value - Min_Value);
+
+
+
+
+const Night_Stars = Array.from({ length: 90 }, () => ({
+  Position_X: Math.random(),
+  Position_Y: Math.random(),
+  Star_Radius: Random_Between(.4, 1.5),
+  Twinkle_Phase: Random_Between(0, Full_Circle)
+}));
+
+
+
+
+function Resize_Scene() {
+  const Pixel_Ratio = Math.min(window.devicePixelRatio || 1, 2);
+  Screen_Width = window.innerWidth;
+  Screen_Height = window.innerHeight;
+  Scene_Canvas.width = Screen_Width * Pixel_Ratio;
+  Scene_Canvas.height = Screen_Height * Pixel_Ratio;
+  Scene_Context.setTransform(Pixel_Ratio, 0, 0, Pixel_Ratio, 0, 0);
+  Scene_Unit = Math.min(Screen_Width, Screen_Height * .7);
+}
+
+
+
+
+function Get_Stem_Point(Stem_Ratio) {
+  const First_Point = [Screen_Width / 2, Screen_Height + 10];
+  const Second_Point = [Screen_Width / 2 - Scene_Unit * .2, Screen_Height * .8];
+  const Third_Point = [Screen_Width / 2 + Scene_Unit * .16, Screen_Height * .61];
+  const Fourth_Point = [Screen_Width / 2, Screen_Height * .41];
+  const Rest_Ratio = 1 - Stem_Ratio;
+  return [0, 1].map(Axis_Index =>
+    Rest_Ratio ** 3 * First_Point[Axis_Index] +
+    3 * Rest_Ratio ** 2 * Stem_Ratio * Second_Point[Axis_Index] +
+    3 * Rest_Ratio * Stem_Ratio ** 2 * Third_Point[Axis_Index] +
+    Stem_Ratio ** 3 * Fourth_Point[Axis_Index]
+  );
+}
+
+
+
+
+function Draw_Stem(Growth_Progress) {
+  Scene_Context.lineCap = "round";
+  let Previous_Point = Get_Stem_Point(0);
+  for (let Segment_Index = 1; Segment_Index <= 80; Segment_Index++) {
+    const Stem_Ratio = Segment_Index / 80;
+    if (Stem_Ratio > Growth_Progress) break;
+    const Current_Point = Get_Stem_Point(Stem_Ratio);
+    Scene_Context.strokeStyle = `hsl(130 45% ${18 + Stem_Ratio * 14}%)`;
+    Scene_Context.lineWidth = Scene_Unit * (.024 - Stem_Ratio * .011);
+    Scene_Context.beginPath();
+    Scene_Context.moveTo(...Previous_Point);
+    Scene_Context.lineTo(...Current_Point);
+    Scene_Context.stroke();
+    Previous_Point = Current_Point;
+  }
+}
+
+
+
+
+function Draw_Leaf(Stem_Ratio, Leaf_Side, Leaf_Growth, Leaf_Sway) {
+  if (Leaf_Growth <= 0) return;
+  const [Base_X, Base_Y] = Get_Stem_Point(Stem_Ratio);
+  const Leaf_Size = Scene_Unit * .25 * Leaf_Growth;
+  Scene_Context.save();
+  Scene_Context.translate(Base_X, Base_Y);
+  Scene_Context.scale(Leaf_Side, 1);
+  Scene_Context.rotate(-.45 + Leaf_Sway);
+  const Leaf_Fill = Scene_Context.createLinearGradient(0, 0, Leaf_Size, 0);
+  Leaf_Fill.addColorStop(0, "#123d22");
+  Leaf_Fill.addColorStop(1, "#4f9a58");
+  Scene_Context.fillStyle = Leaf_Fill;
+  Scene_Context.beginPath();
+  Scene_Context.moveTo(0, 0);
+  Scene_Context.bezierCurveTo(Leaf_Size * .25, -Leaf_Size * .45, Leaf_Size * .75, -Leaf_Size * .35, Leaf_Size, -Leaf_Size * .05);
+  Scene_Context.bezierCurveTo(Leaf_Size * .7, Leaf_Size * .25, Leaf_Size * .3, Leaf_Size * .3, 0, 0);
+  Scene_Context.fill();
+  Scene_Context.strokeStyle = "rgba(190,240,180,.35)";
+  Scene_Context.lineWidth = 1;
+  Scene_Context.beginPath();
+  Scene_Context.moveTo(0, 0);
+  Scene_Context.quadraticCurveTo(Leaf_Size * .5, -Leaf_Size * .1, Leaf_Size * .92, -Leaf_Size * .06);
+  Scene_Context.stroke();
+  Scene_Context.restore();
+}
+
+
+
+
+function Build_Petal_Sprite() {
+  const Sprite_Canvas = document.createElement("canvas");
+  Sprite_Canvas.width = 400;
+  Sprite_Canvas.height = 400;
+  const Brush = Sprite_Canvas.getContext("2d");
+  const Half_Width = Random_Between(150, 175);
+  const Wave_Phase = Random_Between(0, Full_Circle);
+  const Outline = new Path2D();
+  Outline.moveTo(200, 385);
+  for (let Point_Index = 0; Point_Index <= 60; Point_Index++) {
+    const Sweep = Point_Index / 60;
+    const Angle = Math.PI * (1 - Sweep);
+    const Ruffle = 1 + Math.sin(Sweep * 19 + Wave_Phase) * .025 + Math.sin(Sweep * 43 + Wave_Phase * 2) * .014 - Math.exp(-(((Sweep - .5) * 18) ** 2)) * .07;
+    const Edge_X = 200 + Math.cos(Angle) * Half_Width * Ruffle;
+    const Edge_Y = 175 - Math.sin(Angle) * 145 * Ruffle;
+    if (Point_Index === 0) Outline.bezierCurveTo(150, 360, Edge_X - 5, 285, Edge_X, Edge_Y);
+    else Outline.lineTo(Edge_X, Edge_Y);
+  }
+  Outline.bezierCurveTo(200 + Half_Width + 5, 285, 250, 360, 200, 385);
+  const Body_Fill = Brush.createRadialGradient(200, 385, 10, 200, 240, 260);
+  Body_Fill.addColorStop(0, "#cfc58f");
+  Body_Fill.addColorStop(.28, "#e9dfd2");
+  Body_Fill.addColorStop(.68, "#fbf7f4");
+  Body_Fill.addColorStop(1, "#ffffff");
+  Brush.shadowColor = "rgba(70,45,50,.55)";
+  Brush.shadowBlur = 16;
+  Brush.fillStyle = Body_Fill;
+  Brush.fill(Outline);
+  Brush.shadowBlur = 0;
+  Brush.save();
+  Brush.clip(Outline);
+  for (let Vein_Index = -6; Vein_Index <= 6; Vein_Index++) {
+    Brush.strokeStyle = Vein_Index % 2 ? "rgba(150,120,115,.13)" : "rgba(255,255,255,.8)";
+    Brush.lineWidth = Random_Between(1, 4);
+    Brush.beginPath();
+    Brush.moveTo(200, 385);
+    Brush.quadraticCurveTo(200 + Vein_Index * 14, 250, 200 + Vein_Index * Random_Between(24, 31), Random_Between(40, 130));
+    Brush.stroke();
+  }
+  Brush.restore();
+  Brush.strokeStyle = "rgba(255,255,255,.9)";
+  Brush.lineWidth = 2;
+  Brush.stroke(Outline);
+  return Sprite_Canvas;
+}
+
+
+
+
+const Petal_Sprites = Array.from({ length: 8 }, Build_Petal_Sprite);
+
+
+
+
+function Build_Peony() {
+  const Layer_Plan = [
+    [8, .39, .37, .03],
+    [9, .33, .32, .015],
+    [10, .27, .27, 0],
+    [10, .21, .23, -.015],
+    [9, .16, .18, -.025],
+    [8, .11, .13, -.035]
+  ];
+  return Layer_Plan.flatMap(([Petal_Count, Length_Ratio, Width_Ratio, Lift_Ratio], Layer_Index) =>
+    Array.from({ length: Petal_Count }, (Unused_Value, Petal_Index) => {
+      const Petal_Angle = Petal_Index / Petal_Count * Full_Circle + Layer_Index * .37 + Random_Between(-.18, .18);
+      return {
+        Petal_Angle,
+        Layer_Index,
+        Lift_Ratio,
+        Length_Ratio: Length_Ratio * Random_Between(.88, 1.08) * (.86 + .14 * Math.cos(Petal_Angle)),
+        Width_Ratio: Width_Ratio * Random_Between(.85, 1.1),
+        Sprite_Image: Petal_Sprites[(Petal_Index + Layer_Index * 3) % Petal_Sprites.length]
+      };
+    })
+  );
+}
+
+
+
+
+const Peony_Petals = Build_Peony();
+
+
+
+
+function Draw_Petal_Sprite(Sprite_Image, Petal_Length, Petal_Width) {
+  Scene_Context.drawImage(Sprite_Image, -Petal_Width / 2 / .84, -Petal_Length / .89 * .9625, Petal_Width / .84, Petal_Length / .89);
+}
+
+
+
+
+function Draw_Stamens(Elapsed_Time) {
+  const Stamen_Amount = Ease_Out((Elapsed_Time - 6) / 2);
+  Scene_Context.lineWidth = 1.2;
+  for (let Stamen_Index = 0; Stamen_Index < 46 * Stamen_Amount; Stamen_Index++) {
+    const Stamen_Angle = Stamen_Index * 2.4;
+    const Stamen_Distance = Scene_Unit * .011 * Math.sqrt(Stamen_Index);
+    const Tip_X = Math.cos(Stamen_Angle) * Stamen_Distance;
+    const Tip_Y = Math.sin(Stamen_Angle) * Stamen_Distance * .7 - Scene_Unit * .045;
+    Scene_Context.strokeStyle = "rgba(226,170,60,.8)";
+    Scene_Context.beginPath();
+    Scene_Context.moveTo(Tip_X * .3, Tip_Y * .3);
+    Scene_Context.lineTo(Tip_X, Tip_Y);
+    Scene_Context.stroke();
+    Scene_Context.fillStyle = Stamen_Index % 3 ? "#f4bd3f" : "#ffe28a";
+    Scene_Context.beginPath();
+    Scene_Context.arc(Tip_X, Tip_Y, Scene_Unit * .0055, 0, Full_Circle);
+    Scene_Context.fill();
+  }
+}
+
+
+
+
+function Draw_Flower(Center_X, Center_Y, Elapsed_Time, Flower_Sway) {
+  const Glow_Amount = Ease_Out((Elapsed_Time - 3.5) / 3);
+  const Halo_Fill = Scene_Context.createRadialGradient(Center_X, Center_Y, 0, Center_X, Center_Y, Scene_Unit * .6);
+  Halo_Fill.addColorStop(0, `rgba(255,235,230,${.22 * Glow_Amount})`);
+  Halo_Fill.addColorStop(1, "rgba(255,235,230,0)");
+  Scene_Context.fillStyle = Halo_Fill;
+  Scene_Context.fillRect(Center_X - Scene_Unit * .6, Center_Y - Scene_Unit * .6, Scene_Unit * 1.2, Scene_Unit * 1.2);
+  Scene_Context.save();
+  Scene_Context.translate(Center_X, Center_Y);
+  Scene_Context.rotate(Flower_Sway);
+  for (const Single_Petal of Peony_Petals) {
+    const Open_Amount = Ease_Out((Elapsed_Time - 2.6 - Single_Petal.Layer_Index * .4) / 3);
+    if (Open_Amount <= 0) continue;
+    const Breathe_Scale = 1 + Math.sin(Elapsed_Time * 1.3 + Single_Petal.Petal_Angle * 2) * .012;
+    Scene_Context.save();
+    Scene_Context.translate(0, Scene_Unit * Single_Petal.Lift_Ratio * Open_Amount);
+    Scene_Context.scale(1, .88);
+    Scene_Context.rotate(Math.atan2(Math.sin(Single_Petal.Petal_Angle), Math.cos(Single_Petal.Petal_Angle)) * (.25 + .75 * Open_Amount));
+    Draw_Petal_Sprite(
+      Single_Petal.Sprite_Image,
+      Scene_Unit * Single_Petal.Length_Ratio * (.35 + .65 * Open_Amount) * Breathe_Scale,
+      Scene_Unit * Single_Petal.Width_Ratio * (.25 + .75 * Open_Amount)
+    );
+    Scene_Context.restore();
+  }
+  Draw_Stamens(Elapsed_Time);
+  Scene_Context.restore();
+}
+
+
+
+
+function Add_Petal(Position_X, Position_Y, Speed_X, Speed_Y) {
+  Falling_Petals.push({
+    Position_X,
+    Position_Y,
+    Speed_X,
+    Speed_Y,
+    Turn_Angle: Random_Between(0, Full_Circle),
+    Spin_Speed: Random_Between(-2, 2),
+    Size_Ratio: Random_Between(.02, .045),
+    Flutter_Phase: Random_Between(0, Full_Circle)
+  });
+}
+
+
+
+
+function Draw_Falling_Petals(Delta_Time, Elapsed_Time) {
+  Falling_Petals = Falling_Petals.filter(Single_Petal => Single_Petal.Position_Y < Screen_Height + 40).slice(-140);
+  for (const Single_Petal of Falling_Petals) {
+    Single_Petal.Speed_Y += (45 - Single_Petal.Speed_Y) * Delta_Time;
+    Single_Petal.Speed_X *= 1 - Delta_Time * .8;
+    Single_Petal.Position_X += (Single_Petal.Speed_X + Math.sin(Elapsed_Time * 1.5 + Single_Petal.Flutter_Phase) * 22) * Delta_Time;
+    Single_Petal.Position_Y += Single_Petal.Speed_Y * Delta_Time;
+    Single_Petal.Turn_Angle += Single_Petal.Spin_Speed * Delta_Time;
+    Scene_Context.save();
+    Scene_Context.translate(Single_Petal.Position_X, Single_Petal.Position_Y);
+    Scene_Context.rotate(Single_Petal.Turn_Angle);
+    Scene_Context.scale(1, .4 + Math.abs(Math.sin(Elapsed_Time * 2 + Single_Petal.Flutter_Phase)) * .6);
+    Draw_Petal_Sprite(Petal_Sprites[Math.floor(Single_Petal.Flutter_Phase) % Petal_Sprites.length], Scene_Unit * Single_Petal.Size_Ratio * 1.3, Scene_Unit * Single_Petal.Size_Ratio);
+    Scene_Context.restore();
+  }
+}
+
+
+
+
+function Render_Frame(Current_Time) {
+  const Elapsed_Time = (Current_Time - Start_Time) / 1000;
+  const Delta_Time = Math.min((Current_Time - Last_Time) / 1000, .05);
+  Last_Time = Current_Time;
+  Scene_Context.fillStyle = "#000";
+  Scene_Context.fillRect(0, 0, Screen_Width, Screen_Height);
+
+  const Sky_Amount = Ease_Out(Elapsed_Time / 6);
+  for (const Single_Star of Night_Stars) {
+    Scene_Context.fillStyle = `rgba(255,230,240,${Sky_Amount * (.25 + .25 * Math.sin(Elapsed_Time * 1.3 + Single_Star.Twinkle_Phase))})`;
+    Scene_Context.beginPath();
+    Scene_Context.arc(Single_Star.Position_X * Screen_Width, Single_Star.Position_Y * Screen_Height, Single_Star.Star_Radius, 0, Full_Circle);
+    Scene_Context.fill();
+  }
+
+  const Growth_Amount = Ease_Out(Elapsed_Time / 3.8);
+  const Wind_Sway = Math.sin(Elapsed_Time * .9) * .035;
+  Draw_Stem(Growth_Amount);
+  Draw_Leaf(.28, -1, Ease_Out((Elapsed_Time - 1.4) / 2), Wind_Sway);
+  Draw_Leaf(.7, -1, Ease_Out((Elapsed_Time - 2.5) / 2), Wind_Sway);
+  Draw_Leaf(.66, 1, Ease_Out((Elapsed_Time - 2.3) / 2), -Wind_Sway);
+  Draw_Leaf(.46, 1, Ease_Out((Elapsed_Time - 2.1) / 2), -Wind_Sway);
+
+  const [Flower_X, Flower_Y] = Get_Stem_Point(Growth_Amount);
+  if (Elapsed_Time > 2.4) Draw_Flower(Flower_X, Flower_Y, Elapsed_Time, Wind_Sway);
+
+  if (Elapsed_Time > 7 && Math.random() < Delta_Time * 2.5) {
+    Add_Petal(Flower_X + Random_Between(-.18, .18) * Scene_Unit, Flower_Y + Random_Between(-.1, .15) * Scene_Unit, Random_Between(-25, 25), Random_Between(0, 20));
+  }
+  Draw_Falling_Petals(Delta_Time, Elapsed_Time);
+  Love_Note.classList.toggle("Is_Visible", Elapsed_Time > 6);
+  requestAnimationFrame(Render_Frame);
+}
+
+
+
+
+function Scatter_Petals(Pointer_Event) {
+  for (let Petal_Index = 0; Petal_Index < 18; Petal_Index++) {
+    Add_Petal(Pointer_Event.clientX, Pointer_Event.clientY, Random_Between(-170, 170), Random_Between(-220, 60));
+  }
+}
+
+
+
+
+Scene_Canvas.addEventListener("pointerdown", Scatter_Petals);
+window.addEventListener("resize", Resize_Scene);
+Resize_Scene();
+if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) Start_Time -= 7000;
+requestAnimationFrame(Render_Frame);
+</script>
+</body>
+</html>
